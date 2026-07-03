@@ -19,16 +19,9 @@ class Settings {
 	/**
 	 * Global option prefix
 	 * 
-	 * @var string
+	 * @var string|null
 	 */
-	protected $prefix = '';
-
-	/**
-	 * Construct settings manager
-	 */
-	public function __construct() {
-		$this->prefix = \Plover\Nest\Config\Facades\Config::get( 'settings.prefix' );
-	}
+	protected $prefix = null;
 
 	/**
 	 * Add a new setting group.
@@ -220,6 +213,10 @@ class Settings {
 	 * @return string
 	 */
 	protected function get_id_with_prefix( $id ) {
+		if ( $this->prefix === null ) { // Lazy load settings prefix from config
+			$this->prefix = \Plover\Nest\Config\Facades\Config::get( 'settings.prefix', '' );
+		}
+
 		if ( empty( $this->prefix ) ) {
 			return $id;
 		}

@@ -1,10 +1,10 @@
 <?php
 
-namespace Plover\Form\Nest\Settings;
+namespace Plover\Nest\Settings;
 
-use Plover\Form\Nest\Settings\Settings;
-use Plover\Form\Nest\Router\Auth;
-use Plover\Form\Nest\Router\Router;
+use Plover\Nest\Settings\Settings;
+use Plover\Nest\Router\Auth;
+use Plover\Nest\Router\Router;
 
 /**
  * @since 1.0.0
@@ -31,7 +31,7 @@ class SettingsApi {
 	}
 
 	public function register_reset_api() {
-		$router = new Router( \Plover\Form\Nest\Config\Facades\Config::get( 'settings.api.namespace' ) );
+		$router = new Router( \Plover\Nest\Config\Facades\Config::get( 'settings.api.namespace' ) );
 
 		$router->create( '/settings/(?P<group>[0-9|a-z|_-]+)', array( $this, 'update_setting_fields' ) )
 			->use( array( Auth::class, 'can_manage_options' ) );

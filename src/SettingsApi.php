@@ -57,7 +57,34 @@ class SettingsApi {
 	 * @since 1.0.2
 	 */
 	public function get_settings( ?\WP_REST_Request $request ) {
-		return rest_ensure_response( $this->settings->all() );
+		$group = sanitize_text_field( $request->get_param( 'group' ) );
+		if ( ! empty( $group ) ) {
+			return rest_ensure_response(
+				$this->transform_group_data( $this->settings->group( $group ) )
+			);
+		}
+
+		$all_groups = $this->settings->all();
+		foreach ( $all_groups as $group => $group_data ) {
+			$all_groups[$group] = $this->transform_group_data( $group_data );
+		}
+
+		return rest_ensure_response( $all_groups );
+	}
+
+	/**
+	 * Transform group data for rest response
+	 * 
+	 * @param mixed $group_data
+	 */
+	protected function transform_group_data( $group_data ) {
+		foreach( $group_data['fields'] as $field => &$field_args ) {
+			$field_args = array_intersect_key( $field_args, array_flip( [ 'default', 'value' ] ) );
+		}
+
+		unset( $field_args );
+	
+		return $group_data;
 	}
 
 	/**
@@ -92,7 +119,7 @@ class SettingsApi {
 	 * @return \WP_Error|\WP_HTTP_Response|\WP_REST_Response
 	 */
 	public function update_setting_fields( ?\WP_REST_Request $request ) {
-		$group = strtolower( $request->get_param( 'group' ) );
+		$group = strtolower( sanitize_text_field( $request->get_param( 'group' ) ) );
 		$fields = $request->get_params();
 		$saved = array();
 
@@ -113,7 +140,7 @@ class SettingsApi {
 	 * @return \WP_Error|\WP_HTTP_Response|\WP_REST_Response
 	 */
 	public function reset_settings( ?\WP_REST_Request $request ) {
-		$group = $request->get_param( 'group' );
+		$group = sanitize_text_field( $request->get_param( 'group' ) );
 		$this->settings->reset( $group );
 
 		return rest_ensure_response( [

@@ -2,8 +2,6 @@
 
 namespace Plover\Nest\Settings;
 
-use Plover\Toolkit\Arr;
-
 /**
  * @since 1.0.0
  */
@@ -42,7 +40,6 @@ class Settings {
 		if ( ! isset( $this->groups[ $id ] ) ) {
 			$this->groups[ $id ] = array(
 				'default' => $args['default'],
-				'value'   => get_option( $id . '_enabled', $args['default'] ),
 				'fields'  => array(),
 			);
 		}
@@ -73,9 +70,8 @@ class Settings {
 			'sanitize' => 'sanitize_text_field',
 		) );
 
-		$fields_data = get_option( $group . '_fields', array() );
-
-		$field_args['value'] = $fields_data[ $field_id ] ?? $field_args['default'];
+		// $fields_data = get_option( $group . '_fields', array() );
+		// $field_args['value'] = $fields_data[ $field_id ] ?? $field_args['default'];
 
 		$this->groups[ $group ]['fields'][ $field_id ] = $field_args;
 
@@ -83,16 +79,115 @@ class Settings {
 	}
 
 	/**
-	 * Get setting group data.
+	 * Load a group's values from the database if not already loaded.
 	 *
-	 * @param $id
+	 * @param string $group_id
+	 */
+	protected function load_group( $group_id ) {
+		if ( ! isset( $this->groups[ $group_id ] ) ) {
+			return;
+		}
+
+		$group = &$this->groups[ $group_id ];
+
+		// Save group status value
+		if ( ! array_key_exists( 'value', $group ) ) {
+			$group['value'] = get_option( $group_id . '_enabled', $group['default'] );
+		}
+
+		if ( empty( $group['fields'] ) ) {
+			return;
+		}
+
+		// Check if any fields don't have database value
+		$should_load_fields = false;
+		foreach ( $group['fields'] as $field_args ) {
+			if ( ! array_key_exists( 'value', $field_args ) ) {
+				$should_load_fields = true;
+				break;
+			}
+		}
+
+		// Load all fields from database
+		if ( $should_load_fields ) {
+			$fields_data = get_option( $group_id . '_fields', array() );
+			foreach ( $group['fields'] as $field_id => &$field_args ) {
+				if ( ! array_key_exists( 'value', $field_args ) ) {
+					$field_args['value'] = isset( $fields_data[ $field_id ] )
+						? $fields_data[ $field_id ]
+						: $field_args['default'];
+				}
+			}
+			unset( $field_args );
+		}
+	}
+
+	/**
+	 * Get group/field saved value.
+	 *
+	 * @param $group
+	 * @param null|string $field
+	 * @param null|string $default
 	 *
 	 * @return mixed|null
 	 */
-	public function group( $id ) {
-		$id = $this->get_id_with_prefix( $id );
+	public function get( $group, $field = null, $default = null, $context = 'raw' ) {
+		$group_id = $this->get_id_with_prefix( $group );
+
+		$group_data = $this->groups[ $group_id ] ?? null;
+		if ( ! $group_data ) {
+			return $default;
+		}
+
+		$this->load_group( $group_id );
+
+		if ( $field === null ) {
+			return array_key_exists( 'value', $this->groups[ $group_id ] )
+				? $this->groups[ $group_id ]['value']
+				: $default;
+		}
+
+		$field_args = $this->groups[ $group_id ]['fields'][ $field ] ?? null;
+		if ( ! $field_args ) {
+			return $default;
+		}
+
+		$value = array_key_exists( 'value', $field_args ) ? $field_args['value'] : $default;
+
+		// Apply field transform
+		if ( isset( $field_args['transform'] ) && is_callable( $field_args['transform'] ) ) {
+			$value = call_user_func( $field_args['transform'], $value, $context );
+		}
+
+		return $value;
+	}
+
+	/**
+	 * @param $group
+	 * @param $field
+	 * @param $default
+	 *
+	 * @return bool
+	 */
+	public function checked( $group, $field = null, $default = null, $context = 'raw' ) {
+		$v = $this->get( $group, $field, $default, $context );
+
+		return in_array( $v, array( 'yes', '1', 1, true, 'on' ), true );
+	}
+
+	/**
+	 * Get all setting groups.
+	 *
+	 * @return array
+	 */
+	public function all( $context = 'raw' ) {
+		$result = array();
 	
-		return $this->groups[ $id ] ?? null;
+		foreach ( array_keys( $this->groups ) as $group_id ) {
+			$result[ $group_id ] = $this->group( $group_id, $context );
+		}
+	
+		return $result;
 	}
 
 	/**
@@ -105,86 +200,78 @@ class Settings {
 	 * @return bool
 	 */
 	public function update( $group, $field, $value ) {
-		$group = $this->get_id_with_prefix( $group );
+		$group_id = $this->get_id_with_prefix( $group );
 
-		if ( ! isset( $this->groups[ $group ] ) ) {
+		if ( ! isset( $this->groups[ $group_id ] ) ) {
 			return false;
 		}
+
+		$this->load_group( $group_id );
 
 		// update group it self
 		if ( $field === null ) {
 			$value = ( $value === 'yes' || $value === true ) ? 'yes' : 'no';
 
-			$this->groups[ $group ]['value'] = $value;
-			update_option( $group . '_enabled', $value );
+			$this->groups[ $group_id ]['value'] = $value;
+			update_option( $group_id . '_enabled', $value );
 
 			return true;
 		}
 
 		// illegal field
-		if ( ! isset( $this->groups[ $group ]['fields'][ $field ] ) ) {
+		if ( ! isset( $this->groups[ $group_id ]['fields'][ $field ] ) ) {
 			return false;
 		}
 
-		$sanitize = $this->groups[ $group ]['fields'][ $field ]['sanitize'] ?? null;
+		$sanitize = $this->groups[ $group_id ]['fields'][ $field ]['sanitize'] ?? null;
 		if ( ! is_callable( $sanitize ) ) {
 			$sanitize = 'sanitize_text_field';
 		}
 		$value = call_user_func( $sanitize, $value );
 
-		$field_values           = Arr::pluck( $this->groups[ $group ]['fields'], 'value' );
+		$field_values = array();
+		foreach ( $this->groups[ $group_id ]['fields'] as $fid => $fargs ) {
+			$field_values[ $fid ] = array_key_exists( 'value', $fargs ) ? $fargs['value'] : $fargs['default'];
+		}
 		$field_values[ $field ] = $value;
 
-		$this->groups[ $group ]['fields'][ $field ]['value'] = $value;
-		update_option( $group . '_fields', $field_values );
+		// Update internal field value
+		$this->groups[ $group_id ]['fields'][ $field ]['value'] = $value;
+		// Update database field values
+		update_option( $group_id . '_fields', $field_values );
 
 		return true;
 	}
 
 	/**
-	 * @param $group
-	 * @param $field
-	 * @param $default
+	 * Get setting group data.
 	 *
-	 * @return bool
-	 */
-	public function checked( $group, $field = null, $default = null ) {
-		$v = $this->get( $group, $field, $default );
-
-		return in_array( $v, array( 'yes', '1', 1, true, 'on' ), true );
-	}
-
-	/**
-	 * Get group/field saved value.
-	 *
-	 * @param $group
-	 * @param null|string $field
-	 * @param null|string $default
+	 * @param $id
+	 * @param $context
 	 *
 	 * @return mixed|null
 	 */
-	public function get( $group, $field = null, $default = null ) {
-		$group = $this->get_id_with_prefix( $group );
+	public function group( $id, $context = 'raw' ) {
+		$group_id = $this->get_id_with_prefix( $id );
 
-		$group_data = $this->groups[ $group ] ?? null;
-		if ( ! $group_data ) {
-			return $default;
+		if ( ! isset( $this->groups[ $group_id ] ) ) {
+			return null;
 		}
 
-		if ( $field === null ) {
-			return $group_data['value'] ?? $default;
+		$this->load_group( $group_id );
+	
+		$group_data = $this->groups[ $group_id ];
+
+		// Apply field transform
+		foreach ( $group_data['fields'] as &$field_args ) {
+			if ( isset( $field_args['transform'] ) && is_callable( $field_args['transform'] ) && array_key_exists( 'value', $field_args ) ) {
+				$field_args['value'] = call_user_func( $field_args['transform'], $field_args['value'], $context );
+			}
 		}
 
-		return $group_data['fields'][ $field ]['value'] ?? $default;
-	}
+		unset( $field_args );
 
-	/**
-	 * Get all setting groups.
-	 *
-	 * @return array
-	 */
-	public function all() {
-		return $this->groups;
+		return $group_data;
 	}
 
 	/**
@@ -244,8 +331,10 @@ class Settings {
 		delete_option( $group . '_fields' );
 
 		$this->groups[ $group ]['value'] = $this->groups[ $group ]['default'] ?? null;
-		foreach ( $this->groups[ $group ]['fields'] as $field => $args ) {
-			$this->groups[ $group ]['fields'][ $field ]['value'] = $this->groups[ $group ]['fields'][ $field ]['default'] ?? null;
+		foreach ( $this->groups[ $group ]['fields'] as $field => &$args ) {
+			$args['value'] = $args['default'] ?? null;
 		}
+
+		unset( $args );
 	}
 }

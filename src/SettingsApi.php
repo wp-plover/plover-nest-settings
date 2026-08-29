@@ -57,14 +57,15 @@ class SettingsApi {
 	 * @since 1.0.2
 	 */
 	public function get_settings( ?\WP_REST_Request $request ) {
-		$group = sanitize_text_field( $request->get_param( 'group' ) );
+		$group   = sanitize_text_field( $request->get_param( 'group' ) );
+		$context = sanitize_text_field( $request->get_param( 'context' ) ?? 'api' );
 		if ( ! empty( $group ) ) {
 			return rest_ensure_response(
-				$this->transform_group_data( $this->settings->group( $group ) )
+				$this->transform_group_data( $this->settings->group( $group, $context ) )
 			);
 		}
 
-		$all_groups = $this->settings->all();
+		$all_groups = $this->settings->all( $context );
 		foreach ( $all_groups as $group => $group_data ) {
 			$all_groups[$group] = $this->transform_group_data( $group_data );
 		}
@@ -76,6 +77,8 @@ class SettingsApi {
 	 * Transform group data for rest response
 	 * 
 	 * @param mixed $group_data
+	 * 
+	 * @since 1.0.4
 	 */
 	protected function transform_group_data( $group_data ) {
 		foreach( $group_data['fields'] as $field => &$field_args ) {
